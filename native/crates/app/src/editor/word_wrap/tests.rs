@@ -35,12 +35,9 @@ impl Case {
         self
     }
 
-    fn breaks(&self, column: isize, text: &str) -> Option<LineBreaks> {
-        if column == -1 {
-            return None;
-        }
-        let options = WrapOptions {
-            column: column as usize,
+    fn options(&self, column: usize) -> WrapOptions {
+        WrapOptions {
+            column,
             viewport_wrapping: false,
             tab_size: self.tab_size,
             indent: self.indent,
@@ -50,7 +47,14 @@ impl Case {
             two_cell_full_width: self.two_cells,
             break_before: self.before.into(),
             break_after: self.after.into(),
-        };
+        }
+    }
+
+    fn breaks(&self, column: isize, text: &str) -> Option<LineBreaks> {
+        if column == -1 {
+            return None;
+        }
+        let options = self.options(column as usize);
         line_breaks(&Classifier::new(self.before, self.after), text, &options, &[])
     }
 
@@ -441,4 +445,17 @@ fn bracket_pair_guides_skip_the_view_lines_past_a_wrap() {
             vec![(None, 10, Some((false, 13)))],
         ]
     );
+}
+
+#[test]
+fn shaped_line_breaks_keep_combining_clusters_intact_and_measure_zero_width_marks() {
+    let classifier = Classifier::new(BREAK_BEFORE, BREAK_AFTER);
+    let options = Case::defaults().options(3);
+    let shaped = [0., 1., 1., 1., 2., 2., 2., 3., 3., 3., 4., 4., 4.];
+    let breaks = line_breaks_shaped(&classifier, "ที่ที่ที่ที่", &options, &[], Some(&shaped)).unwrap();
+    assert_eq!(breaks.offsets, [9, 12]);
+
+    let options_five = Case::defaults().options(5);
+    let fallback = line_breaks_shaped(&classifier, "aaaa\u{0301} bbbb", &options_five, &[], None).unwrap();
+    assert_eq!(fallback.offsets, [6, 10]);
 }

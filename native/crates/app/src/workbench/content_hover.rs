@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use super::Workbench;
 use crate::editor::unicode_highlighter::{CodePointHighlighter, HighlightReason, not_ambiguous_in_locales};
-use crate::editor::{OpenEditor, Position, utf16_column, column_x};
+use crate::editor::{OpenEditor, Position, utf16_column};
 use crate::language_features::Candidate;
 use crate::markers::{ERROR, INFO, Marker, WARNING};
 use crate::workbench::editor_options::MULTI_CURSOR_MODIFIER;
@@ -1109,21 +1109,20 @@ fn marker_parts(editor: &OpenEditor, anchor: Anchor) -> Vec<Part> {
 /// contentHoverWidgetWrapper.ts `_findHoverAnchorCandidates` for a mouse target: the char under the mouse, or the
 /// end of the line when the mouse is less than half a char past it (mouseTarget.ts `createMouseTargetFromHitTestPosition`).
 pub(super) fn anchor_at(editor: &OpenEditor, line: usize, visible: f32) -> Option<Anchor> {
-    let document = editor.document();
-    let text = document.lines.get(line)?;
-    let tab_size = editor.document().indentation.tab_size;
-    let count = text.chars().count();
-    let width = column_x(text, count, tab_size);
+    let count = editor.document().lines.get(line)?.chars().count();
+    let width = editor.column_x_of(line, count);
     let empty = |column| Anchor { model_id: editor.model_id, line, start: column, end: column };
     if visible >= width {
         return (visible - width < 0.5).then(|| empty(count));
     }
-    let mut column_left = 0;
-    for (index, c) in text.chars().enumerate() {
-        column_left += if c == '\t' { tab_size - column_left % tab_size } else { 1 };
-        if visible < column_left as f32 {
-            return Some(Anchor { model_id: editor.model_id, line, start: index, end: index + 1 });
+    let chars: Vec<char> = editor.document().lines[line].chars().collect();
+    let mut offset = 0;
+    while offset < chars.len() {
+        let end = offset + crate::editor::graphemes::next_char_length(&chars, offset);
+        if visible < editor.column_x_of(line, end) {
+            return Some(Anchor { model_id: editor.model_id, line, start: offset, end });
         }
+        offset = end;
     }
     Some(empty(count))
 }
