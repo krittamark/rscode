@@ -166,6 +166,7 @@ impl Workbench {
                 );
             }
             numbers.push(number);
+            self.shape_editor_model_line(editor, line - 1, metrics, window);
             let text = &editor.document().lines[line - 1];
             // stickyScrollWidget.ts renders the line's first view line only.
             let wrapped_width = editor.wraps().then(|| editor.wrapped_line_width(editor.view_line(line - 1)).unwrap_or_default() * metrics.char_width);
@@ -178,7 +179,7 @@ impl Workbench {
                 // An edit from the host can shrink the document between this frame and the click.
                 let document = editor.document();
                 let text = document.lines.get(line - 1)?;
-                span_at(text, &span_starts, x / metrics.char_width, tab_size).map(|span| (text.clone(), span))
+                span_at_with(text, &span_starts, x / metrics.char_width, |col| editor.column_x_of(line - 1, col)).map(|span| (text.clone(), span))
             };
             let span_at_move = span_at_x.clone();
             let mut content = div()
@@ -459,9 +460,13 @@ impl Workbench {
 /// The char columns of the span under `visible`; `getColumnOfNodeOffset` takes its start. `None` past the text,
 /// where the pointer is on the line's element instead of a span.
 fn span_at(text: &str, span_starts: &[usize], visible: f32, tab_size: usize) -> Option<Range<usize>> {
+    span_at_with(text, span_starts, visible, |column| column_x(text, column, tab_size))
+}
+
+fn span_at_with(text: &str, span_starts: &[usize], visible: f32, x_at: impl Fn(usize) -> f32) -> Option<Range<usize>> {
     let mut byte_under = None;
     for (char_index, (byte, _)) in text.char_indices().enumerate() {
-        if visible < column_x(text, char_index + 1, tab_size) {
+        if visible < x_at(char_index + 1) {
             byte_under = Some(byte);
             break;
         }

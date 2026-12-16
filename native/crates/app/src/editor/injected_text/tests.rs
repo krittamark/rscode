@@ -209,3 +209,47 @@ fn wrapping_a_padded_inlay_hint_skips_its_padding_box() {
     assert!((breaks.injected[0] - 7.).abs() < 1e-4, "{:?}", breaks.injected);
     assert_eq!(breaks.hint_splits, []);
 }
+
+#[test]
+fn shaped_layout_aligns_thai_clusters_with_injections_and_clicks() {
+    let shaped = Rc::new(vec![0., 1., 2., 2., 2., 3., 3., 3.]);
+    let layout = LineLayout::with_text_x("aที่นี่", 4, Some(shaped), [(4, 2., "in")]);
+    assert_eq!(layout.cluster_bounds(0), 0..1);
+    assert_eq!(layout.cluster_bounds(1), 1..4);
+    assert_eq!(layout.cluster_bounds(2), 1..4);
+    assert_eq!(layout.cluster_bounds(3), 1..4);
+    assert_eq!(layout.cluster_bounds(4), 4..7);
+    assert_eq!(layout.cluster_bounds(7), 7..7);
+
+    assert_eq!((layout.x(0), layout.x(1), layout.x(4), layout.char_x(4), layout.x(7)), (0., 1., 2., 4., 5.));
+    // Clicks snap to grapheme cluster boundaries and injections, never inside combining marks.
+    assert_eq!(layout.column_at(0.4), 0);
+    assert_eq!(layout.column_at(1.2), 1);
+    assert_eq!(layout.column_at(1.6), 4);
+    assert_eq!(layout.position_at(2.5), (4, 0));
+    assert_eq!(layout.position_at(3.6), (4, 1));
+    assert_eq!(layout.column_at(4.6), 7);
+}
+
+#[test]
+fn open_editor_shaped_line_cache_aligns_columns_and_vertical_cursor_moves() {
+    let mut editor = crate::editor::edit::tests::editor("ที่นี่มีน้ำ\nabcdef", "\n");
+    let shaped = Rc::new(vec![0., 1., 1., 1., 2., 2., 2., 3., 3., 5., 5., 5.]);
+    editor.store_shaped_line(0, "ที่นี่มีน้ำ".into(), 4, 7, shaped);
+
+    assert_eq!(editor.column_x_of(0, 6), 2.);
+    assert_eq!(editor.column_x_of(0, 8), 3.);
+    assert_eq!(editor.column_x_of(0, 11), 5.);
+    assert_eq!(editor.column_at_x(0, 2.2), 6);
+    assert_eq!(editor.column_at_x(0, 4.8), 11);
+
+    editor.set_selections(vec![crate::editor::Selection::caret(Position::new(1, 3))]);
+    editor.move_vertically(false, false);
+    assert_eq!(editor.selection().head, Position::new(0, 8));
+    editor.move_vertically(true, false);
+    assert_eq!(editor.selection().head, Position::new(1, 3));
+
+    editor.set_selections(vec![crate::editor::Selection::caret(Position::new(0, 0))]);
+    editor.type_text("x");
+    assert!(editor.needs_shaping(0, 7));
+}

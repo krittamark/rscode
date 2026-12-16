@@ -769,7 +769,11 @@ impl Workbench {
             let Some(text) = document.lines.get(line_number - 1) else { break };
             let mut content = div().absolute().top_0().bottom_0().right_0().left(px(content_left)).children(self.line_background(ZoneSide::Original));
             if !change.modified.is_empty() {
-                content = content.children(char_ranges(change, ZoneSide::Original, line_number, text, tab_size, char_width, false).into_iter().map(|(left, width)| self.char_background(ZoneSide::Original, left, width)));
+                content = content.children(
+                    char_ranges_with(change, ZoneSide::Original, line_number, text.chars().count(), char_width, false, |column| original.column_x_of(line_number - 1, column))
+                        .into_iter()
+                        .map(|(left, width)| self.char_background(ZoneSide::Original, left, width)),
+                );
             }
             let highlights = original.document().tokens.highlights(&self.theme, &self.languages, &original.document().lines, line_number - 1, tab_size);
             content = content.child(div().absolute().top_0().left_0().whitespace_nowrap().child(StyledText::new(expand_tabs(text, tab_size)).with_highlights(highlights)));
@@ -801,7 +805,7 @@ impl Workbench {
         let mut decorations: Vec<Div> = self.line_background(side).into_iter().map(|line| line.left(px(scroll_left))).collect();
         let other_side = if side == ZoneSide::Modified { &change.original } else { &change.modified };
         if !other_side.is_empty() {
-            for (left, width) in char_ranges(change, side, index + 1, text, editor.document().indentation.tab_size, char_width, true) {
+            for (left, width) in char_ranges_with(change, side, index + 1, text.chars().count(), char_width, true, |column| editor.column_x_of(index, column)) {
                 decorations.push(self.char_background(side, left, width));
             }
         }
@@ -1046,11 +1050,14 @@ fn twice_as_opaque(color: Rgba) -> Rgba {
 /// where the change goes on; without it (an inline decoration of the inline view's deleted lines) the change
 /// covers only the line's text, and nothing on an empty line (viewLineRenderer.ts).
 pub(super) fn char_ranges(change: &diff::LineRangeMapping, side: ZoneSide, line_number: usize, text: &str, tab_size: usize, char_width: f32, fill_line_break: bool) -> Vec<(f32, f32)> {
-    let line_length = text.chars().count();
+    char_ranges_with(change, side, line_number, text.chars().count(), char_width, fill_line_break, |column| column_x(text, column, tab_size))
+}
+
+pub(super) fn char_ranges_with(change: &diff::LineRangeMapping, side: ZoneSide, line_number: usize, line_length: usize, char_width: f32, fill_line_break: bool, x_at: impl Fn(usize) -> f32) -> Vec<(f32, f32)> {
     if !fill_line_break && line_length == 0 {
         return Vec::new();
     }
-    let x = |column: usize| column_x(text, column.min(line_length), tab_size) * char_width;
+    let x = |column: usize| x_at(column.min(line_length)) * char_width;
     let mut ranges = Vec::new();
     for inner in change.inner_changes.iter().flatten() {
         let range = if side == ZoneSide::Modified { inner.modified } else { inner.original };
